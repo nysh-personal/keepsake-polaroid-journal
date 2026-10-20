@@ -1,0 +1,219 @@
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { ImagePlus, LogOut, Trash2 } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+
+export const Route = createFileRoute("/_authenticated/journal")({
+  head: () => ({
+    meta: [
+      { title: "My Journal — Keepsake" },
+      { name: "description", content: "Your private collection of photo memories." },
+      { property: "og:title", content: "My Journal — Keepsake" },
+      { property: "og:description", content: "Your private collection of photo memories." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: Journal,
+});
+
+type Entry = {
+  id: string;
+  title: string;
+  body: string;
+  photo_path: string;
+  memory_date: string;
+  url: string | null | undefined;
+};
+
+async function fetchEntries(): Promise<Entry[]> {
+  const { data, error } = await supabase
+    .from("entries")
+    .select("id,title,body,photo_path,memory_date")
+    .order("memory_date", { ascending: false })
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  if (!data.length) return [];
+  const { data: signed } = await supabase.storage
+    .from("memories")
+    .createSignedUrls(data.map((e) => e.photo_path), 60 * 60);
+  return data.map((e, i) => ({ ...e, url: signed?.[i]?.signedUrl }));
+}
+
+function Journal() {
+  const { user } = Route.useRouteContext();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { data: entries = [], isLoading } = useQuery({ queryKey: ["entries"], queryFn: fetchEntries });
+
+  const del = useMutation({
+    mutationFn: async (e: Entry) => {
+      await supabase.storage.from("memories").remove([e.photo_path]);
+      const { error } = await supabase.from("entries").delete().eq("id", e.id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["entries"] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  async function signOut() {
+    await qc.cancelQueries();
+    qc.clear();
+    await supabase.auth.signOut();
+    navigate({ to: "/auth", replace: true });
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl px-6 pb-24">
+      <header className="flex items-center justify-between py-8">
+        <span className="font-serif text-3xl italic text-primary">Keepsake</span>
+        <div className="flex items-center gap-3">
+          <span className="hidden text-sm text-muted-foreground sm:inline">{user.email}</span>
+          <Button variant="ghost" size="icon" onClick={signOut} aria-label="Sign out">
+            <LogOut />
+          </Button>
+        </div>
+      </header>
+
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
+        <div>
+          <h1 className="text-4xl">My memories</h1>
+          <p className="mt-1 text-muted-foreground">
+            {entries.length} {entries.length === 1 ? "entry" : "entries"}
+          </p>
+        </div>
+        <NewEntry userId={user.id} />
+      </div>
+
+      {isLoading ? (
+        <p className="py-20 text-center text-muted-foreground">Loading…</p>
+      ) : entries.length === 0 ? (
+        <div className="py-24 text-center">
+          <h2 className="text-2xl italic">Your first page is waiting.</h2>
+          <p className="mt-2 text-muted-foreground">Add a photo and write something about it.</p>
+        </div>
+      ) : (
+        <div className="mt-10 columns-1 gap-8 sm:columns-2 lg:columns-3">
+          {entries.map((e) => (
+            <article key={e.id} className="group mb-8 break-inside-avoid bg-card p-3 pb-5 shadow-polaroid">
+              {e.url && <img src={e.url} alt={e.title || "Memory"} className="w-full object-cover" loading="lazy" />}
+              <div className="px-1 pt-4">
+                <div className="flex items-start justify-between gap-2">
+                  <time className="text-xs uppercase tracking-widest text-muted-foreground">
+                    {new Date(e.memory_date + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}
+                  </time>
+                  <button
+                    onClick={() => confirm("Delete this memory?") && del.mutate(e)}
+                    className="text-muted-foreground opacity-0 transition hover:text-destructive group-hover:opacity-100"
+                    aria-label="Delete memory"
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+                {e.title && <h3 className="mt-1 text-xl">{e.title}</h3>}
+                {e.body && <p className="mt-2 whitespace-pre-wrap leading-relaxed text-card-foreground">{e.body}</p>}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NewEntry({ userId }: { userId: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+
+  function reset() {
+    setFile(null);
+    setPreview(null);
+    setTitle("");
+    setBody("");
+    setDate(new Date().toISOString().slice(0, 10));
+  }
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!file) throw new Error("Please choose a photo");
+      const ext = file.name.split(".").pop() || "jpg";
+      const path = `${userId}/${crypto.randomUUID()}.${ext}`;
+      const up = await supabase.storage.from("memories").upload(path, file, { contentType: file.type });
+      if (up.error) throw up.error;
+      const { error } = await supabase
+        .from("entries")
+        .insert({ user_id: userId, title, body, photo_path: path, memory_date: date });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Memory saved");
+      qc.invalidateQueries({ queryKey: ["entries"] });
+      reset();
+      setOpen(false);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) reset(); }}>
+      <DialogTrigger asChild>
+        <Button size="lg"><ImagePlus /> New memory</Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="font-serif text-2xl font-normal">A new memory</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-4">
+          <label className="flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-md border-2 border-dashed border-border bg-muted">
+            {preview ? (
+              <img src={preview} alt="Preview" className="h-full w-full object-cover" />
+            ) : (
+              <span className="flex flex-col items-center gap-2 text-muted-foreground">
+                <ImagePlus className="size-8" /> Choose a photo
+              </span>
+            )}
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                setFile(f);
+                setPreview(f ? URL.createObjectURL(f) : null);
+              }}
+            />
+          </label>
+          <div className="grid grid-cols-[1fr_auto] gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="title">Title</Label>
+              <Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Sunday at the lake" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="date">Date</Label>
+              <Input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="body">What do you want to remember?</Label>
+            <Textarea id="body" rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
+          </div>
+          <Button type="submit" className="w-full" disabled={save.isPending || !file}>
+            {save.isPending ? "Saving…" : "Save memory"}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
