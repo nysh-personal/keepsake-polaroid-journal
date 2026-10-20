@@ -30,7 +30,7 @@ type Entry = {
   body: string;
   photo_path: string;
   memory_date: string;
-  url?: string;
+  url: string | null | undefined;
 };
 
 async function fetchEntries(): Promise<Entry[]> {
