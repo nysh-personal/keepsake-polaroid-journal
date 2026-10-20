@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Calendar } from "@/components/ui/calendar";
 
 export const Route = createFileRoute("/_authenticated/journal")({
   head: () => ({
@@ -62,6 +63,39 @@ function Journal() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["entries"] }),
     onError: (e: Error) => toast.error(e.message),
   });
+
+  const [view, setView] = useState<"all" | "calendar">("all");
+  const [selected, setSelected] = useState<Date | undefined>();
+  const [month, setMonth] = useState<Date>(() => new Date());
+  const toDate = (s: string) => new Date(s + "T00:00");
+  const ymd = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const memoryDates = entries.map((e) => toDate(e.memory_date));
+  const calendarEntries = entries.filter((e) =>
+    selected ? e.memory_date === ymd(selected) : e.memory_date.slice(0, 7) === ymd(month).slice(0, 7),
+  );
+
+  const renderCard = (e: Entry) => (
+    <article key={e.id} className="group mb-8 break-inside-avoid bg-card p-3 pb-5 shadow-polaroid">
+      {e.url && <img src={e.url} alt={e.title || "Memory"} className="w-full object-cover" loading="lazy" />}
+      <div className="px-1 pt-4">
+        <div className="flex items-start justify-between gap-2">
+          <time className="text-xs uppercase tracking-widest text-muted-foreground">
+            {toDate(e.memory_date).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}
+          </time>
+          <button
+            onClick={() => confirm("Delete this memory?") && del.mutate(e)}
+            className="text-muted-foreground opacity-0 transition hover:text-destructive group-hover:opacity-100"
+            aria-label="Delete memory"
+          >
+            <Trash2 className="size-4" />
+          </button>
+        </div>
+        {e.title && <h3 className="mt-1 text-xl">{e.title}</h3>}
+        {e.body && <p className="mt-2 whitespace-pre-wrap leading-relaxed text-card-foreground">{e.body}</p>}
+      </div>
+    </article>
+  );
 
   async function signOut() {
     await qc.cancelQueries();
