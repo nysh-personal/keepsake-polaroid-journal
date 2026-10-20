@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Calendar } from "@/components/ui/calendar";
+import { ImmichPicker, ImmichSettings, useImmichStatus } from "@/components/immich";
 
 export const Route = createFileRoute("/_authenticated/journal")({
   head: () => ({
@@ -123,7 +124,10 @@ function Journal() {
             {entries.length} {entries.length === 1 ? "entry" : "entries"}
           </p>
         </div>
-        <NewEntry userId={user.id} />
+        <div className="flex items-center gap-2">
+          <ImmichSettings />
+          <NewEntry userId={user.id} />
+        </div>
       </div>
 
       {isLoading ? (
@@ -189,8 +193,11 @@ function Journal() {
 
 function NewEntry({ userId }: { userId: string }) {
   const qc = useQueryClient();
+  const { data: immich } = useImmichStatus();
   const [open, setOpen] = useState(false);
+  const [source, setSource] = useState<"upload" | "immich">("upload");
   const [file, setFile] = useState<File | null>(null);
+  const [immichPath, setImmichPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -198,7 +205,9 @@ function NewEntry({ userId }: { userId: string }) {
 
   function reset() {
     setFile(null);
+    setImmichPath(null);
     setPreview(null);
+    setSource("upload");
     setTitle("");
     setBody("");
     setDate(new Date().toISOString().slice(0, 10));
@@ -206,11 +215,14 @@ function NewEntry({ userId }: { userId: string }) {
 
   const save = useMutation({
     mutationFn: async () => {
-      if (!file) throw new Error("Please choose a photo");
-      const ext = file.name.split(".").pop() || "jpg";
-      const path = `${userId}/${crypto.randomUUID()}.${ext}`;
-      const up = await supabase.storage.from("memories").upload(path, file, { contentType: file.type });
-      if (up.error) throw up.error;
+      let path = immichPath;
+      if (!path) {
+        if (!file) throw new Error("Please choose a photo");
+        const ext = file.name.split(".").pop() || "jpg";
+        path = `${userId}/${crypto.randomUUID()}.${ext}`;
+        const up = await supabase.storage.from("memories").upload(path, file, { contentType: file.type });
+        if (up.error) throw up.error;
+      }
       const { error } = await supabase
         .from("entries")
         .insert({ user_id: userId, title, body, photo_path: path, memory_date: date });
@@ -225,6 +237,8 @@ function NewEntry({ userId }: { userId: string }) {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const hasPhoto = !!file || !!immichPath;
+
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) reset(); }}>
       <DialogTrigger asChild>
@@ -235,25 +249,55 @@ function NewEntry({ userId }: { userId: string }) {
           <DialogTitle className="font-serif text-2xl font-normal">A new memory</DialogTitle>
         </DialogHeader>
         <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-4">
-          <label className="flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-md border-2 border-dashed border-border bg-muted">
-            {preview ? (
-              <img src={preview} alt="Preview" className="h-full w-full object-cover" />
-            ) : (
-              <span className="flex flex-col items-center gap-2 text-muted-foreground">
-                <ImagePlus className="size-8" /> Choose a photo
-              </span>
-            )}
-            <input
-              type="file"
-              accept="image/*"
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0] ?? null;
-                setFile(f);
-                setPreview(f ? URL.createObjectURL(f) : null);
+          {immich?.connected && !hasPhoto && (
+            <div className="inline-flex rounded-md border border-border p-1">
+              {(["upload", "immich"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setSource(v)}
+                  className={`rounded px-3 py-1 text-sm transition ${source === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  {v === "upload" ? "Upload" : "From Immich"}
+                </button>
+              ))}
+            </div>
+          )}
+          {source === "immich" && !hasPhoto ? (
+            <ImmichPicker
+              onPicked={(p) => {
+                setImmichPath(p.path);
+                setPreview(p.thumb);
+                if (p.date) setDate(p.date);
               }}
             />
-          </label>
+          ) : (
+            <label className="flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-md border-2 border-dashed border-border bg-muted">
+              {preview ? (
+                <img src={preview} alt="Preview" className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex flex-col items-center gap-2 text-muted-foreground">
+                  <ImagePlus className="size-8" /> Choose a photo
+                </span>
+              )}
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  setFile(f);
+                  setImmichPath(null);
+                  setPreview(f ? URL.createObjectURL(f) : null);
+                }}
+              />
+            </label>
+          )}
+          {hasPhoto && immichPath && (
+            <button type="button" className="text-sm text-primary hover:underline" onClick={() => { setImmichPath(null); setPreview(null); }}>
+              Choose a different photo
+            </button>
+          )}
           <div className="grid grid-cols-[1fr_auto] gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="title">Title</Label>
@@ -268,7 +312,7 @@ function NewEntry({ userId }: { userId: string }) {
             <Label htmlFor="body">What do you want to remember?</Label>
             <Textarea id="body" rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
           </div>
-          <Button type="submit" className="w-full" disabled={save.isPending || !file}>
+          <Button type="submit" className="w-full" disabled={save.isPending || !hasPhoto}>
             {save.isPending ? "Saving…" : "Save memory"}
           </Button>
         </form>
