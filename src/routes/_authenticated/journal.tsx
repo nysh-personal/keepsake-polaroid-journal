@@ -100,29 +100,54 @@ function Journal() {
           <p className="mt-2 text-muted-foreground">Add a photo and write something about it.</p>
         </div>
       ) : (
-        <div className="mt-10 columns-1 gap-8 sm:columns-2 lg:columns-3">
-          {entries.map((e) => (
-            <article key={e.id} className="group mb-8 break-inside-avoid bg-card p-3 pb-5 shadow-polaroid">
-              {e.url && <img src={e.url} alt={e.title || "Memory"} className="w-full object-cover" loading="lazy" />}
-              <div className="px-1 pt-4">
-                <div className="flex items-start justify-between gap-2">
-                  <time className="text-xs uppercase tracking-widest text-muted-foreground">
-                    {new Date(e.memory_date + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}
-                  </time>
-                  <button
-                    onClick={() => confirm("Delete this memory?") && del.mutate(e)}
-                    className="text-muted-foreground opacity-0 transition hover:text-destructive group-hover:opacity-100"
-                    aria-label="Delete memory"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-                {e.title && <h3 className="mt-1 text-xl">{e.title}</h3>}
-                {e.body && <p className="mt-2 whitespace-pre-wrap leading-relaxed text-card-foreground">{e.body}</p>}
+        <>
+          <div className="mt-6 inline-flex rounded-md border border-border bg-card p-1">
+            {(["all", "calendar"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={`rounded px-4 py-1.5 text-sm capitalize transition ${view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {v === "all" ? "All memories" : "Calendar"}
+              </button>
+            ))}
+          </div>
+          {view === "calendar" ? (
+            <div className="mt-8 grid gap-10 md:grid-cols-[auto_1fr]">
+              <div className="self-start bg-card p-3 shadow-polaroid">
+                <Calendar
+                  mode="single"
+                  selected={selected}
+                  onSelect={setSelected}
+                  month={month}
+                  onMonthChange={setMonth}
+                  modifiers={{ memory: memoryDates }}
+                  modifiersClassNames={{ memory: "font-bold text-primary underline decoration-2 underline-offset-4" }}
+                />
+                <p className="px-2 pb-1 text-xs text-muted-foreground">Underlined days have memories.</p>
               </div>
-            </article>
-          ))}
-        </div>
+              <div>
+                <h2 className="text-2xl">
+                  {selected
+                    ? selected.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })
+                    : month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+                </h2>
+                {selected && (
+                  <button className="mt-1 text-sm text-primary hover:underline" onClick={() => setSelected(undefined)}>
+                    Show whole month
+                  </button>
+                )}
+                {calendarEntries.length === 0 ? (
+                  <p className="mt-6 text-muted-foreground">No memories recorded {selected ? "on this day" : "this month"}.</p>
+                ) : (
+                  <div className="mt-6 columns-1 gap-8 lg:columns-2">{calendarEntries.map(renderCard)}</div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="mt-10 columns-1 gap-8 sm:columns-2 lg:columns-3">{entries.map(renderCard)}</div>
+          )}
+        </>
       )}
     </div>
   );
