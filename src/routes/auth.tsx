@@ -89,7 +89,7 @@ function AuthPage() {
           <Button variant="outline" className="w-full" onClick={() => oauth("google")}>
             Continue with Google
           </Button>
-          <button type="button" className="lovable-auth-button" onClick={() => oauth("lovable")}>
+          <button type="button" className="lovable-auth-button" style={{ width: "100%" }} onClick={() => oauth("lovable")}>
             Continue with Lovable
           </button>
         </div>
