@@ -1,24 +1,33 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Button } from "@/components/ui/button";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "Keepsake — A private photo journal" },
+      { name: "description", content: "Upload a photo, write what it meant, and keep your memories in one private place." },
+      { property: "og:title", content: "Keepsake — A private photo journal" },
+      { property: "og:description", content: "Upload a photo, write what it meant, and keep your memories in one private place." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+    <main className="mx-auto flex min-h-screen max-w-3xl flex-col items-center justify-center px-6 text-center">
+      <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">A private photo journal</p>
+      <h1 className="mt-4 text-6xl leading-tight md:text-7xl">
+        Keep the <em className="text-primary">moments</em> worth remembering.
+      </h1>
+      <p className="mt-6 max-w-md text-lg text-muted-foreground">
+        Add a photo, write a few words about it, and come back to it whenever you like.
+      </p>
+      <Button asChild size="lg" className="mt-10">
+        <Link to="/journal">Open my journal</Link>
+      </Button>
+    </main>
   );
 }
